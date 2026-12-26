@@ -1,143 +1,106 @@
-# Service Shipping — port 8086
+# Shipping 2.0.0
 
-Service Spring Boot 4 / Java 21, MySQL, RabbitMQ et Kafka. Référence :
-`API_Contract_Microservices_v14.docx`, sections 2, 8, 10.6, 15, 16 et 20
-(le titre interne du document indique encore « Version 13 »).
+Service Java 21 et Spring Boot 4.1.2. Port HTTP 8086. Base PostgreSQL 16 privée. Les échanges suivent les sections 8, 15 et 16 du contrat MSOA v16. Le profil `lab` active RabbitMQ et Kafka. Le profil `dashboard` lance une application de lecture distincte.
 
-## API REST
+[Exécutions GitHub Actions](https://github.com/hajarkobi280/shipping-service/actions)
 
-| Méthode | Chemin | Résultat |
-|---|---|---|
-| GET | `/api/shipments` | Liste ; jeton Bearer vérifié par `GET /api/auth/me`, conformément à §8.1 |
-| GET | `/api/shipments/order/{orderId}` | Expédition d'une commande ; 404 si absente |
-| POST | `/api/shipments` | Commande PAID : 201 PREPARING ; expédition existante : 200, sans doublon (§15.7) |
-| PATCH | `/api/shipments/{id}/status` | Transition autorisée et synchronisation Orders |
+## Lancer le service
 
-Corps de création :
+Exécuter les commandes depuis `shipping/`. Le laboratoire fournit le réseau Docker `msoa-lab_default`, Orders sur `order:8084`, Auth sur `auth:8081`, Kafka sur `kafka:29092` et RabbitMQ sur `rabbitmq:5672`. La file durable `shipping_requests` et les sujets `orders` et `shipments` doivent exister. La passerelle de test écoute sur 8180.
 
-```json
-{"orderId":"order-id","address":{"name":"Hajar","address":"10 rue Test","city":"Casablanca"}}
-```
-
-Corps de changement de statut : `{"status":"SHIPPED"}`.
-
-Transitions : `PREPARING → SHIPPED ou CANCELLED`, `SHIPPED → IN_TRANSIT`,
-`IN_TRANSIT → DELIVERED`. DELIVERED et CANCELLED sont finaux.
-SHIPPED et DELIVERED sont transmis à Orders avec l'en-tête Authorization reçu.
-Le contrôle Auth concerne la liste (§8.1) ; les routes de collaboration restent
-accessibles aux services du réseau de TP. Ce réseau doit rester privé.
-
-Erreurs : `{"message":"...","status":400}`. Les champs requis ou trop longs
-renvoient 400, les ressources absentes 404, les conflits métier 409,
-les réponses invalides des services 502 et leur indisponibilité 503.
-La liste renvoie 401 pour un jeton absent/invalide ; Auth indisponible renvoie 503.
-Limites persistées : orderId/messageId 64 caractères ; nom/adresse/ville 255.
-Dates ISO-8601 UTC ; numéro de suivi `MSOA-` suivi d'un UUID sans tirets.
-
-## Fiabilité et messagerie
-
-Le profil `lab` consomme la file durable `shipping_requests` avec acquittement manuel.
-Le message, l'expédition et l'événement Kafka sont persistés dans une transaction.
-Un doublon de messageId ou d'orderId ne produit pas une deuxième expédition.
-Réutiliser un messageId pour une autre commande est rejeté.
-Les messages invalides sont rejetés sans remise en file ; les erreurs techniques
-sont remises en file. Aucun dead-letter exchange n'est configuré dans le TP.
-
-```json
-{
-  "messageId":"unique-message-id",
-  "type":"ShipmentRequested",
-  "orderId":"paid-order-id",
-  "address":"10 rue Test, Casablanca",
-  "customer":{"name":"Hajar","address":"10 rue Test","city":"Casablanca"}
-}
-```
-
-`messageId`, `type`, `orderId` et `address` sont obligatoires. `customer` est optionnel.
-Sans customer, le nom vaut `Customer`, la dernière virgule sépare adresse et ville ;
-sans virgule, la ville reste vide. Payments doit publier uniquement après confirmation
-PAID par Orders ; le consommateur n'effectue pas une nouvelle lecture d'Orders.
-
-L'outbox transactionnelle publie `ShipmentCreated` et `ShipmentStatusChanged` sur
-`shipments`, clé `orderId`, avec eventId et occurredAt. Elle conserve les événements
-tant que Kafka n'a pas confirmé. Une reprise peut republier un événement avec le même
-eventId : Analytics doit le dédupliquer. Le topic doit être créé par l'infrastructure.
-
-Les transitions verrouillent la ligne avant l'appel Orders : une annulation concurrente
-ne peut pas écraser une expédition déjà confirmée. Un échec REST annule les écritures
-locales et l'événement. REST et MySQL ne constituent toutefois pas une transaction
-distribuée : si Orders valide puis que la réponse réseau ou le commit local échoue,
-une réconciliation avec Orders peut être nécessaire. L'annulation d'une commande avant
-l'arrivée d'un message de paiement retardé nécessite également une coordination avec
-Orders/Payments ; ce contrat ne définit pas de message d'annulation RabbitMQ.
-
-## Démarrage
-
-Prérequis : Java 21, Docker Desktop ; infrastructure `msoa-lab` démarrée avec
-Orders, RabbitMQ, Kafka (topic shipments), Gateway et, pour la liste authentifiée, Auth.
-Depuis ce dossier, copier `.env.example` dans `.env` au premier lancement.
-Renseigner le mot de passe de la base Shipping et celui du compte RabbitMQ du lab.
-Le fichier `.env` reste local. Pour utiliser l’image publiée, lancer
-`docker compose pull shipping` puis `docker compose up -d --no-build`.
-Pour compiler le service depuis les sources, utiliser les commandes suivantes.
+1. À la première installation, copier `.env.example` dans `.env`. Conserver un éventuel fichier existant. Renseigner `LAB_DB_PASSWORD` pour la base Shipping et `LAB_RABBIT_PASSWORD` avec le mot de passe du compte RabbitMQ du laboratoire.
+2. En mode `jwt`, fournir l’URL de l’émetteur `JWT_ISSUER`, l’URL des clés publiques `JWT_JWKS` et l’audience `JWT_AUDIENCE`. Utiliser HTTPS pour l’émetteur et les clés en environnement partagé.
+3. Construire depuis les sources ou charger l’archive disponible localement. Vérifier la disponibilité du tag sur Docker Hub avant de le télécharger.
 
 ```powershell
-.\mvnw.cmd verify
-docker compose up -d --build
+docker compose -f compose.yaml -f compose.build.yaml up -d --build
 docker compose ps
-Invoke-RestMethod http://localhost:8180/api/shipments/order/order-demo-001
+Invoke-RestMethod http://localhost:8086/health/ready
 ```
 
-Le Compose rejoint le réseau externe `msoa-lab_default`, utilise sa propre base
-`shipping-db` et publie `127.0.0.1:8086`. Les autres services utilisent
-`http://shipping:8086`, le navigateur `http://localhost:8180/api/shipments`.
-L'image construite localement porte le tag configuré par SHIPPING_IMAGE ; aucune
-publication Docker Hub n'est effectuée par `docker compose up`.
+Pour installer l’image sans compiler, utiliser `docker load -i target/shipping-v2.0.0.tar` si l’archive a été transférée. Après publication, utiliser `docker compose pull shipping`. Dans les deux cas, lancer `docker compose up -d --no-build`. Le fichier de base ne contient aucune étape de construction.
 
-| Variable | Défaut Compose | Usage |
+**Compatibilité du laboratoire.** Le fichier Compose reprend le mode `legacy` quand `SHIPPING_SECURITY_MODE` est absent. Ce mode conserve le contrat historique de la passerelle. Seule la liste exige un jeton vérifié par Auth et la nouvelle route de compensation est interdite. Les autres routes historiques sont accessibles sans JWT. Limiter ce mode à un poste isolé et à un réseau Docker de confiance. L’exemple de configuration, le déploiement Kubernetes et le lancement Java par défaut utilisent JWT.
+
+## API et autorisations JWT
+
+| Requête | Résultat | Rôles |
 |---|---|---|
-| SHIPPING_PORT | 8086 | Port local |
-| SHIPPING_IMAGE | hajarkobi/project-of-microservice:shipping-v1.1.0 | Image locale / registre |
-| LAB_DB_PASSWORD | À renseigner | Mot de passe du compte Shipping |
-| ORDERS_URL | http://order:8084 | Service Orders |
-| AUTH_URL | http://auth:8081 | Validation du jeton de la liste |
-| KAFKA_BOOTSTRAP_SERVERS | kafka:29092 | Broker Kafka |
-| RABBITMQ_HOST / RABBITMQ_PORT | rabbitmq / 5672 | Broker RabbitMQ |
-| RABBITMQ_USER / LAB_RABBIT_PASSWORD | lab / à renseigner | Compte initialisé dans RabbitMQ |
+| GET `/api/shipments` | Liste | ADMIN, SHIPPING |
+| GET `/api/shipments/order/{orderId}` | Expédition ou 404 | ADMIN, SHIPPING, ORDERS ou CUSTOMER propriétaire |
+| POST `/api/shipments` | 201 si commande payée et nouvelle, 200 si déjà traitée | Mêmes rôles que la consultation par commande |
+| PATCH `/api/shipments/{id}/status` | Mise à jour ou 409 | ADMIN, SHIPPING et ORDERS pour l’annulation uniquement |
+| POST `/api/shipments/order/{orderId}/cancel` | Annulation idempotente, y compris avant la création | ADMIN, ORDERS |
+| GET `/health/live` et `/health/ready` | Processus et connexion SQL | Sondes sans jeton |
 
-Le mot de passe RabbitMQ doit correspondre au volume déjà initialisé de l'infrastructure.
-Modifier une variable ne change pas un mot de passe déjà enregistré dans un volume.
+Exemple de création avec un identifiant de commande payée.
 
-Pour lancer depuis l'IDE, le profil par défaut `local` utilise MySQL sur localhost:3306
-et Orders sur localhost:8084. Définir DB_URL, DB_USER et DB_PASSWORD selon sa base,
-puis `.\mvnw.cmd spring-boot:run`. Ce profil est REST uniquement ; RabbitMQ et le relais
-Kafka sont activés par `lab`. Pour utiliser lab depuis Windows, fournir les URL et ports
-publiés dans les variables Spring correspondantes.
+```json
+{"orderId":"order-123","address":{"name":"Client test","address":"10 rue Test","city":"Casablanca"}}
+```
 
-## Vérifications reproductibles
+Le PATCH attend par exemple `{"status":"SHIPPED"}`. Shipping synchronise les états SHIPPED et DELIVERED avec Orders. Une annulation après expédition exige une procédure de retour.
+
+La validation locale vérifie la signature RS256, l’émetteur, l’audience, le sujet et la validité temporelle du jeton de 15 minutes maximum. Les rôles viennent de `realm_access.roles` ou de `roles`. L’identité `sub` du client doit correspondre au `userId` retourné par Orders.
+
+Pour utiliser mTLS vers Orders, renseigner `SHIPPING_TLS_DIR` avec un dossier hors dépôt contenant `tls.crt`, `tls.key` et `ca.crt`. Définir `ORDERS_TLS_URL` avec le nom DNS présent dans le certificat du serveur. Lancer `docker compose -f compose.yaml -f compose.mtls.yaml up -d` après avoir configuré Orders pour exiger le certificat client.
+
+## Données et événements
+
+- RabbitMQ transmet `ShipmentRequested`. Shipping acquitte après validation de la transaction SQL. Un doublon de message ou de commande ne crée aucune seconde expédition. Les messages invalides sont rejetés et les erreurs transitoires remises en file.
+- Les événements `ShipmentCreated` et `ShipmentStatusChanged` sont enregistrés avec l’expédition dans une table d’envoi. Le relais publie dans `shipments` avec la clé `orderId`. Une reprise peut republier un événement. Le consommateur utilise `eventId` et la version métier pour éviter le double comptage.
+- La compensation s’effectue par la route dédiée ou par `OrderCancelled` sur `orders`. Un verrou par commande sérialise création et annulation.
+- Le tableau de bord utilise une base séparée. Définir `DASHBOARD_DB_PASSWORD`, les paramètres JWT et éventuellement `DASHBOARD_AUDIENCE` (par défaut `dashboard`). Exécuter `docker compose -f compose.yaml -f compose.dashboard.yaml up -d dashboard-shipping`. Le GET `http://localhost:8087/api/dashboard/shipping` exige ADMIN ou DASHBOARD. Le compteur `pendingShipments` agrège PREPARING, SHIPPED et IN_TRANSIT. Il reflète les événements disponibles dans Kafka. Un historique expiré nécessite une restauration ou un réamorçage.
+
+### Import hors ligne
+
+Suspendre les écritures sur la source et attendre que sa table d’envoi soit vide. Démarrer la cible avec `docker compose up -d --wait shipping-pg`. Choisir une seule source et lancer l’une des commandes suivantes avec Python 3.
 
 ```powershell
-# Tests HTTP, transitions, concurrence, idempotence, rollback et reprise Kafka sur H2.
-.\mvnw.cmd verify
-
-# Même suite sur MySQL 8.4 jetable ; port 13316, aucune donnée du lab modifiée.
-.\scripts\test-mysql.ps1
-
-# Gateway + RabbitMQ + Shipping ; conserve une expédition de test CANCELLED.
-.\scripts\test-lab.ps1
-
-# Même scénario, messages publiés pendant l'arrêt de Shipping, puis redémarrage.
-.\scripts\test-lab.ps1 -TestRestart
+python scripts/migrate.py --mysql-container shipping-shipping-db-1
+python scripts/migrate.py --sqlite chemin/vers/shipments.sqlite
 ```
 
-Le script lab simule le message de Payments ; il n'effectue pas un achat réel.
-Il vérifie les deux événements sur le topic shipments via le conteneur
-`msoa-lab-kafka-1` (option `-KafkaContainer` pour un autre nom).
-Les tests Java simulent Orders, Auth et le producteur Kafka. La suite MySQL utilise
-`compose.verify.yaml`, un stockage temporaire et supprime son conteneur à la fin.
-Le scénario complet d'achat reste à valider avec Auth, Catalog, Inventory, Payments
-et Analytics déployés par l'équipe.
+Le conteneur PostgreSQL cible peut être précisé avec `--target`. Les anciens identifiants RabbitMQ sont récupérés depuis MySQL. L’import SQLite porte sur les expéditions. Un conflit de contenu provoque l’annulation de la transaction. Ne pas réimporter une base obsolète après de nouvelles écritures.
 
-Tables : shipments, processed_messages, shipment_event_outbox (profil lab).
-Le seed idempotent contient `shipment-demo-001` / `order-demo-001`, DELIVERED.
-Le schéma existant est conservé : aucune migration destructive n'est nécessaire.
+## Vérifications
+
+```powershell
+.\mvnw.cmd -B -ntp verify
+.\scripts\test-postgres.ps1
+.\scripts\test-lab.ps1 -TestRestart
+.\scripts\test-dashboard.ps1
+```
+
+Le premier test utilise H2. Le deuxième démarre une base PostgreSQL éphémère sur le port 15436. Le troisième s’exécute en mode laboratoire historique et interrompt brièvement Shipping. Il conserve une expédition de test annulée et son historique Kafka. Le dernier rejoue le sujet dans une projection éphémère et cherche l’annulation d’une commande de test. Il utilise un émetteur fictif et ne publie aucun port.
+
+## Kubernetes
+
+Depuis Bash, choisir le contexte du cluster de laboratoire. Renseigner au préalable les variables du shell utilisées ci-dessous et fournir l’image aux nœuds. Pour Kind, exécuter `kind load docker-image hajarkobi/project-of-microservice:shipping-v2.0.0 --name NOM_DU_CLUSTER`. Le profil lab suppose les services DNS du laboratoire disponibles dans le namespace, ou leurs adresses complètes dans le ConfigMap.
+
+```bash
+set -eu
+kubectl create namespace shipping
+k() { kubectl -n shipping "$@"; }
+k create secret generic shipping-secret \
+  --from-literal=DB_PASSWORD="${LAB_DB_PASSWORD:?}" \
+  --from-literal=SPRING_RABBITMQ_PASSWORD="${LAB_RABBIT_PASSWORD:?}"
+k create configmap shipping-config \
+  --from-literal=SHIPPING_SECURITY_ISSUER="${JWT_ISSUER:?}" \
+  --from-literal=SHIPPING_SECURITY_JWKS="${JWT_JWKS:?}" \
+  --from-literal=SPRING_KAFKA_BOOTSTRAP_SERVERS="${KAFKA_BOOTSTRAP_SERVERS:-kafka:29092}" \
+  --from-literal=SPRING_RABBITMQ_HOST="${RABBITMQ_HOST:-rabbitmq}" \
+  --from-literal=SERVICES_ORDERS_URL="${ORDERS_URL:-http://order:8084}"
+k apply -f k8s/postgres.yaml
+k rollout status deploy/shipping-pg
+k apply -f k8s/service.yaml
+sed 's/replicas: 3/replicas: 1/' k8s/deployment.yaml | k apply -f -
+k rollout status deploy/shipping
+k scale deploy/shipping --replicas=3
+k rollout status deploy/shipping
+bash k8s/refresh.sh
+k apply -f k8s/hpa.yaml
+bash k8s/refresh.sh --watch
+```
+
+Le premier pod initialise le schéma. Le script de surveillance actualise les IP prêtes et déclenche un déploiement progressif de NGINX à chaque changement. Le laisser actif pendant la démonstration. Le HPA nécessite Metrics Server. Dans un autre terminal, utiliser `kubectl -n shipping port-forward svc/shipping-nginx 8080:80`. Le script `k8s/smoke.sh` est réservé au cluster éphémère de GitHub Actions.
