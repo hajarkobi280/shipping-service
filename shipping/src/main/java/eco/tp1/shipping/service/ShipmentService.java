@@ -9,7 +9,6 @@ import eco.tp1.shipping.model.Shipment;
 import eco.tp1.shipping.model.ShipmentStatus;
 import eco.tp1.shipping.repository.ShipmentEvents;
 import eco.tp1.shipping.repository.ShipmentRepository;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Isolation;
@@ -68,6 +67,11 @@ public class ShipmentService {
             return new CreationResult(existing.get(), false);
         }
 
+        if (repository.lockOrder(orderId)) {
+            throw ApiException.conflict("Shipment blocked by order cancellation.");
+        }
+        existing = repository.findByOrderId(orderId);
+        if (existing.isPresent()) return new CreationResult(existing.get(), false);
         String orderStatus = orders.getOrderStatus(orderId);
         if (!"PAID".equals(orderStatus)) {
             throw ApiException.conflict("Order is not paid.");
@@ -79,14 +83,7 @@ public class ShipmentService {
                 request.address().city().trim());
         Shipment shipment = newShipment(orderId, normalized);
 
-        try {
-            repository.insert(shipment);
-        } catch (DuplicateKeyException e) {
-            Shipment concurrent = repository.findByOrderId(orderId)
-                    .orElseThrow(() -> e);
-            return new CreationResult(concurrent, false);
-        }
-
+        repository.insert(shipment);
         events.ifPresent(ev -> ev.recordCreated(shipment));
         return new CreationResult(shipment, true);
     }
@@ -122,35 +119,34 @@ public class ShipmentService {
         }
 
         // Claim the message within the same transaction as the shipment and its event.
-        try {
-            repository.markMessageProcessed(messageId, orderId, now);
-        } catch (DuplicateKeyException ex) {
-            String processedOrder = repository.processedOrderId(messageId).orElseThrow(() -> ex);
+        if (!repository.markMessageProcessed(messageId, orderId, now)) {
+            String processedOrder = repository.processedOrderId(messageId).orElseThrow();
             if (!processedOrder.equals(orderId)) {
                 throw new IllegalArgumentException("messageId already belongs to another order.");
             }
             return;
         }
 
-        Optional<Shipment> existing = repository.findByOrderId(orderId);
-        if (existing.isPresent()) {
-            return;
-        }
-
+        if (repository.lockOrder(orderId) || repository.findByOrderId(orderId).isPresent()) return;
         Shipment shipment = newShipment(orderId, address);
+        repository.insert(shipment);
+        events.ifPresent(ev -> ev.recordCreated(shipment));
+    }
 
-        boolean inserted = false;
-        try {
-            repository.insert(shipment);
-            inserted = true;
-        } catch (DuplicateKeyException ex) {
-            // Only an orderId duplicate is success. A tracking collision must roll back and retry.
-            repository.findByOrderId(orderId).orElseThrow(() -> ex);
-        }
+    public record Cancellation(String orderId, String status) {}
 
-        if (inserted) {
-            events.ifPresent(ev -> ev.recordCreated(shipment));
-        }
+    // A durable barrier handles cancellation before a delayed RabbitMQ delivery.
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Cancellation cancelOrder(String value) {
+        if (isBlank(value)) throw ApiException.badRequest("orderId is required.");
+        String orderId = value.trim();
+        validateLength("orderId", orderId, 64);
+        repository.lockOrder(orderId);
+        repository.findByOrderId(orderId).ifPresent(shipment -> {
+            if (shipment.status() != ShipmentStatus.CANCELLED) updateStatus(shipment.id(), "CANCELLED");
+        });
+        repository.blockOrder(orderId);
+        return new Cancellation(orderId, "CANCELLED");
     }
 
     /**

@@ -1,0 +1,47 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: shipping-data}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 1Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: shipping-pg}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: shipping-pg}
+  template:
+    metadata:
+      labels: {app: shipping-pg}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          env:
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+            - {name: POSTGRES_USER, value: shipping_lab}
+            - {name: POSTGRES_DB, value: shipping_db}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: shipping-secret, key: DB_PASSWORD}
+          volumeMounts:
+            - {name: storage, mountPath: /var/lib/postgresql/data}
+          readinessProbe:
+            exec:
+              command: ["pg_isready","-h","127.0.0.1","-U","shipping_lab","-d","shipping_db"]
+            periodSeconds: 3
+      volumes:
+        - name: storage
+          persistentVolumeClaim: {claimName: shipping-data}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: shipping-pg}
+spec:
+  selector: {app: shipping-pg}
+  ports: [{port: 5432}]

@@ -1,4 +1,12 @@
 HELP.md
+*.pem
+*.p12
+*.jks
+*.key
+*.db
+*.sqlite
+*.dump
+__pycache__/
 .env
 .env.*
 !.env.example

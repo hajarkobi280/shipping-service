@@ -49,6 +49,8 @@ public class ShipmentEvents {
         payload.put("occurredAt", ISO_MILLIS_UTC.format(Instant.now()));
         payload.put("shipmentId", shipment.id());
         payload.put("trackingNumber", shipment.trackingNumber());
+        payload.put("status", "PREPARING");
+        payload.put("version", 1);
         enqueue(shipment.orderId(), payload);
     }
 
@@ -60,6 +62,13 @@ public class ShipmentEvents {
         payload.put("occurredAt", ISO_MILLIS_UTC.format(Instant.now()));
         payload.put("shipmentId", shipment.id());
         payload.put("status", shipment.status().name());
+        // The state machine is acyclic. Cancellation and dispatch are mutually exclusive.
+        payload.put("version", switch (shipment.status()) {
+            case PREPARING -> 1;
+            case SHIPPED, CANCELLED -> 2;
+            case IN_TRANSIT -> 3;
+            case DELIVERED -> 4;
+        });
         enqueue(shipment.orderId(), payload);
     }
 

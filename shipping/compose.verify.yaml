@@ -1,16 +1,15 @@
 name: shipping-verification
 services:
-  mysql:
-    image: mysql:8.4
+  postgres:
+    image: postgres:16-alpine
     environment:
-      MYSQL_DATABASE: shipping_test
-      MYSQL_USER: shipping_test
-      MYSQL_PASSWORD: shipping-test-only
-      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
-    ports: ["127.0.0.1:${SHIPPING_TEST_DB_PORT:-13316}:3306"]
-    tmpfs: [/var/lib/mysql]
+      POSTGRES_DB: shipping_test
+      POSTGRES_USER: shipping_test
+      POSTGRES_PASSWORD: shipping-test-only
+    ports: ["127.0.0.1:${SHIPPING_TEST_DB_PORT:-15436}:5432"]
+    tmpfs: [/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "shipping_test", "-d", "shipping_test"]
       interval: 2s
       timeout: 5s
       retries: 60

@@ -2,6 +2,9 @@ package eco.tp1.shipping.client;
 
 import eco.tp1.shipping.exception.ApiException;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.ssl.SslBundles;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
@@ -25,7 +28,19 @@ public class OrdersClient {
 
     public OrdersClient(@Value("${services.orders.url}") String url,
                         @Value("${services.timeout-ms}") long timeoutMs) {
-        HttpClient httpClient = HttpClient.newBuilder()
+        this(url, timeoutMs, null, false);
+    }
+
+    @Autowired
+    public OrdersClient(@Value("${services.orders.url}") String url,
+                        @Value("${services.timeout-ms}") long timeoutMs, SslBundles bundles,
+                        @Value("${shipping.mtls:false}") boolean mtls) {
+        HttpClient.Builder builder = HttpClient.newBuilder();
+        if (mtls) {
+            if (!url.startsWith("https://")) throw new IllegalStateException("mTLS requires HTTPS for Orders");
+            builder.sslContext(bundles.getBundle("orders").createSslContext());
+        }
+        HttpClient httpClient = builder
                 .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(Duration.ofMillis(timeoutMs))
                 .build();
@@ -36,6 +51,14 @@ public class OrdersClient {
 
     /** Reads the order status from Orders (GET /api/orders/{id}). */
     public String getOrderStatus(String orderId) {
+        return (String) readOrder(orderId).get("status");
+    }
+
+    public boolean belongsTo(String orderId, String subject) {
+        return subject.equals(readOrder(orderId).get("userId"));
+    }
+
+    private Map<?, ?> readOrder(String orderId) {
         try {
             Map<?, ?> body = client.get()
                     .uri("/api/orders/{id}", orderId)
@@ -49,7 +72,9 @@ public class OrdersClient {
                     || !java.util.Set.of("PENDING_PAYMENT", "PAID", "SHIPPED", "DELIVERED", "CANCELLED").contains(status)) {
                 throw ApiException.badGateway("Invalid response from Orders service.");
             }
-            return status;
+            return body;
+        } catch (HttpClientErrorException.Forbidden e) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Access denied.");
         } catch (HttpClientErrorException.NotFound e) {
             throw ApiException.notFound("Order not found: " + orderId);
         } catch (HttpStatusCodeException e) {

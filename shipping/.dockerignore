@@ -5,3 +5,9 @@ target/
 *.log
 .env
 .env.*
+*.pem
+*.key
+*.p12
+*.db
+*.dump
+**/__pycache__/

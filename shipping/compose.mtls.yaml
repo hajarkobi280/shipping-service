@@ -1,0 +1,7 @@
+services:
+  shipping:
+    environment:
+      SPRING_PROFILES_ACTIVE: lab,mtls
+      SERVICES_ORDERS_URL: ${ORDERS_TLS_URL:-https://order:8443}
+    volumes:
+      - ${SHIPPING_TLS_DIR:?Set SHIPPING_TLS_DIR}:/etc/shipping/tls:ro

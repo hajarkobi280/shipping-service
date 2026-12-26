@@ -1,16 +1,7 @@
 # Shipping Service
-Projet e-commerce en microservices (TP MSOA).
 
-Le service [Shipping](shipping/README.md) fournit l'API d'expédition sur le port 8086,
-consomme les demandes RabbitMQ et publie les événements Kafka.
+Microservice Java 21 du projet MSOA. L’API écoute sur le port 8086. Elle conserve les expéditions dans PostgreSQL, reçoit les demandes de livraison sur RabbitMQ et publie les changements de statut dans Kafka.
 
-```powershell
-cd shipping
-.\mvnw.cmd verify
-# Au premier lancement, copier .env.example dans .env et renseigner les deux mots de passe du lab.
-docker compose up -d --build
-```
-
-L'infrastructure de l'équipe doit fournir le réseau `msoa-lab_default`, Orders,
-RabbitMQ, Kafka et Gateway. Auth est nécessaire pour consulter la liste authentifiée.
-La documentation du service détaille la configuration et les tests reproductibles.
+- [Démarrage, API et sécurité](shipping/README.md)
+- [Déploiement Kubernetes](shipping/k8s/)
+- [Tests automatisés](https://github.com/hajarkobi280/shipping-service/actions)

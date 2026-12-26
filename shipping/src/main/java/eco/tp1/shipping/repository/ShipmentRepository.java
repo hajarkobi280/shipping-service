@@ -108,14 +108,26 @@ public class ShipmentRepository {
                 .param("messageId", messageId).query(String.class).optional();
     }
 
-    public void markMessageProcessed(String messageId, String orderId, String processedAt) {
-        jdbc.sql("""
+    public boolean lockOrder(String orderId) {
+        jdbc.sql("INSERT INTO shipment_orders(order_id) VALUES (?) ON CONFLICT DO NOTHING")
+                .param(orderId).update();
+        return jdbc.sql("SELECT cancelled FROM shipment_orders WHERE order_id = ? FOR UPDATE")
+                .param(orderId).query(Boolean.class).single();
+    }
+
+    public void blockOrder(String orderId) {
+        jdbc.sql("UPDATE shipment_orders SET cancelled = TRUE WHERE order_id = ?")
+                .param(orderId).update();
+    }
+
+    public boolean markMessageProcessed(String messageId, String orderId, String processedAt) {
+        return jdbc.sql("""
                 INSERT INTO processed_messages (message_id, order_id, processed_at)
-                VALUES (:messageId, :orderId, :processedAt)
+                VALUES (:messageId, :orderId, :processedAt) ON CONFLICT DO NOTHING
                 """)
                 .param("messageId", messageId)
                 .param("orderId", orderId)
                 .param("processedAt", processedAt)
-                .update();
+                .update() == 1;
     }
 }

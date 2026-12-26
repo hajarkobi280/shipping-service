@@ -1,0 +1,43 @@
+name: Shipping
+on:
+  push:
+    branches: [main]
+    paths: ['shipping/**', '!shipping/docs/**', '!shipping/README.md', '.github/workflows/shipping.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: shipping
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: ./mvnw -B -ntp verify
+  kubernetes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: shipping-ci
+      - name: Build and load Shipping
+        run: |
+          image=hajarkobi/project-of-microservice:shipping-v2.0.0
+          docker build -t "$image" shipping
+          kind load docker-image --name shipping-ci "$image"
+      - name: Exercise NGINX, recovery and HPA
+        run: bash shipping/k8s/smoke.sh
+      - if: failure()
+        run: |
+          kubectl -n shipping-ci get pods -o wide
+          kubectl -n shipping-ci get events --sort-by=.metadata.creationTimestamp | tail -35
+          kubectl -n shipping-ci logs -l app=shipping --tail=30

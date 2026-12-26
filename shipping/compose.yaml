@@ -1,27 +1,29 @@
 services:
-  shipping-db:
-    image: mysql:8.4
+  shipping-pg:
+    image: postgres:16-alpine
     environment:
-      MYSQL_DATABASE: shipping_db
-      MYSQL_USER: shipping_lab
-      MYSQL_PASSWORD: ${LAB_DB_PASSWORD:?Set LAB_DB_PASSWORD in .env}
-      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      POSTGRES_DB: shipping_db
+      POSTGRES_USER: shipping_lab
+      POSTGRES_PASSWORD: ${LAB_DB_PASSWORD:?Set LAB_DB_PASSWORD in .env}
     volumes:
-      - shipping-mysql-data:/var/lib/mysql
+      - shipping-pg-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      test: ["CMD", "pg_isready", "-U", "shipping_lab", "-d", "shipping_db", "-h", "127.0.0.1"]
       interval: 5s
       timeout: 5s
       retries: 40
     networks: [msoa]
 
   shipping:
-    build: .
-    image: ${SHIPPING_IMAGE:-hajarkobi/project-of-microservice:shipping-v1.1.0}
+    image: ${SHIPPING_IMAGE:-hajarkobi/project-of-microservice:shipping-v2.0.0}
     environment:
       SPRING_PROFILES_ACTIVE: lab
+      SHIPPING_SECURITY_MODE: ${SHIPPING_SECURITY_MODE:-legacy}
+      SHIPPING_SECURITY_ISSUER: ${JWT_ISSUER:-}
+      SHIPPING_SECURITY_JWKS: ${JWT_JWKS:-}
+      SHIPPING_SECURITY_AUDIENCE: ${JWT_AUDIENCE:-shipping}
       SERVER_PORT: "8086"
-      DB_URL: jdbc:mysql://shipping-db:3306/shipping_db?allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC
+      DB_URL: jdbc:postgresql://shipping-pg:5432/shipping_db
       DB_USER: shipping_lab
       DB_PASSWORD: ${LAB_DB_PASSWORD:?Set LAB_DB_PASSWORD in .env}
       SERVICES_ORDERS_URL: ${ORDERS_URL:-http://order:8084}
@@ -32,14 +34,14 @@ services:
       SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-lab}
       SPRING_RABBITMQ_PASSWORD: ${LAB_RABBIT_PASSWORD:?Set LAB_RABBIT_PASSWORD in .env}
     depends_on:
-      shipping-db:
+      shipping-pg:
         condition: service_healthy
     ports:
       - "127.0.0.1:${SHIPPING_PORT:-8086}:8086"
     networks: [msoa]
 
 volumes:
-  shipping-mysql-data:
+  shipping-pg-data:
 
 networks:
   msoa:

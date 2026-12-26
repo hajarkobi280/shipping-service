@@ -1,0 +1,47 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shipping
+spec:
+  replicas: 3
+  selector:
+    matchLabels: {app: shipping}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  template:
+    metadata:
+      labels: {app: shipping}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: shipping
+          image: hajarkobi/project-of-microservice:shipping-v2.0.0
+          imagePullPolicy: IfNotPresent
+          ports: [{name: http, containerPort: 8086}]
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          envFrom:
+            - configMapRef: {name: shipping-config}
+            - secretRef: {name: shipping-secret}
+          env:
+            - {name: SPRING_PROFILES_ACTIVE, value: lab}
+            - {name: SHIPPING_SECURITY_MODE, value: jwt}
+          resources:
+            requests: {cpu: 200m, memory: 256Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          startupProbe:
+            httpGet: {path: /health/live, port: http}
+            periodSeconds: 3
+            failureThreshold: 80
+          readinessProbe:
+            httpGet: {path: /health/ready, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: {path: /health/live, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 3
