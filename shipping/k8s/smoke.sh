@@ -23,11 +23,21 @@ bash refresh.sh
 k run probe --image=busybox:1.37 --restart=Never -- sleep 1200
 k wait --for=condition=Ready pod/probe --timeout=150s
 probe() {
-  k exec probe -- sh -ec '
-    for i in $(seq 1 90); do
-      wget -S -O /dev/null http://shipping-nginx/health/ready 2>&1 | grep -i x-shipping-upstream
-    done' | awk '{print $2}' | sort | uniq -c | tee "$RUNNER_TEMP/counts"
-  test "$(awk '{print $1}' "$RUNNER_TEMP/counts" | sort -n | xargs)" = '20 30 40'
+  # A deployment may be ready before kube-proxy has updated the service route.
+  for attempt in {1..12}; do
+    if k exec probe -- sh -ec '
+      for i in $(seq 1 90); do
+        wget -T 4 -S -O /dev/null http://shipping-nginx/health/ready 2>&1 | grep -i x-shipping-upstream
+      done' | awk '{print $2}' | sort | uniq -c > "$RUNNER_TEMP/counts"; then
+      cat "$RUNNER_TEMP/counts"
+      if [[ "$(awk '{print $1}' "$RUNNER_TEMP/counts" | sort -n | xargs)" == '20 30 40' ]]; then
+        return 0
+      fi
+    fi
+    echo "Waiting for the new NGINX service endpoint (attempt $attempt)"
+    sleep 3
+  done
+  return 1
 }
 probe
 k delete pod "$(k get pod -l app=shipping -o jsonpath='{.items[0].metadata.name}')"
@@ -35,11 +45,8 @@ k rollout status deployment/shipping --timeout=240s
 k get pods -o wide
 bash refresh.sh
 probe
-k exec probe -- sh -c 'wget -S -O /dev/null http://shipping-nginx/api/shipments 2>&1' |& grep 401 || {
-  # wget exits nonzero for an expected HTTP error. Check the response separately.
-  response=$(k exec probe -- sh -c 'wget -S -O /dev/null http://shipping-nginx/api/shipments 2>&1 || true')
-  grep 401 <<< "$response"
-}
+response=$(k exec probe -- sh -c 'wget -S -O /dev/null http://shipping-nginx/api/shipments 2>&1 || true')
+grep 401 <<< "$response"
 # Local kind nodes only, never use insecure kubelet connections in production.
 kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.7.2/components.yaml
 kubectl -n kube-system patch deployment metrics-server --type=json \

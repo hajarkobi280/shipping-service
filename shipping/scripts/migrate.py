@@ -2,6 +2,7 @@
 import argparse
 import json
 import sqlite3
+from contextlib import closing
 import subprocess
 from pathlib import Path
 
@@ -31,7 +32,7 @@ def mysql_rows(container):
 
 
 def sqlite_rows(path):
-    with sqlite3.connect(path.resolve(strict=True).as_uri() + "?mode=ro", uri=True) as source:
+    with closing(sqlite3.connect(path.resolve(strict=True).as_uri() + "?mode=ro", uri=True)) as source:
         source.row_factory = sqlite3.Row
         for row in source.execute("SELECT * FROM shipments"):
             if "order_id" in row.keys():
