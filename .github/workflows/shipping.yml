@@ -34,6 +34,13 @@ jobs:
           image=hajarkobi/project-of-microservice:shipping-v2.0.0
           docker build -t "$image" shipping
           kind load docker-image --name shipping-ci "$image"
+      - name: Test the standalone PostgreSQL demo
+        run: |
+          docker compose -f shipping/compose.demo.yaml up -d --wait --wait-timeout 180
+          python3 shipping/scripts/test-demo.py
+      - name: Stop demo
+        if: always()
+        run: docker compose -f shipping/compose.demo.yaml down -v
       - name: Exercise NGINX, recovery and HPA
         run: bash shipping/k8s/smoke.sh
       - if: failure()

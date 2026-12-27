@@ -13,24 +13,6 @@ TABLES = {
 }
 
 
-def mysql_rows(container):
-    # All fields are hex-encoded to preserve tabs, accents and line breaks.
-    queries = ["START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY;",
-               "SELECT COUNT(*) FROM shipment_event_outbox;"]
-    for name, columns in TABLES.items():
-        values = ",".join("HEX(" + col + ")" for col in columns.split(","))
-        queries.append(f"SELECT '{name}',{values} FROM {name};")
-    queries.append("COMMIT;")
-    output = subprocess.run(["docker", "exec", "-i", container, "sh", "-c",
-        'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql --batch --raw --skip-column-names -u "$MYSQL_USER" "$MYSQL_DATABASE"'],
-        input="\n".join(queries), capture_output=True, text=True, check=True).stdout.splitlines()
-    if not output or output[0] != "0":
-        raise RuntimeError("Drain the MySQL outbox before migration. No changes made.")
-    for line in output[1:]:
-        table, *fields = line.split("\t")
-        yield table, tuple(bytes.fromhex(value).decode("utf-8") for value in fields)
-
-
 def sqlite_rows(path):
     with closing(sqlite3.connect(path.resolve(strict=True).as_uri() + "?mode=ro", uri=True)) as source:
         source.row_factory = sqlite3.Row
@@ -74,9 +56,7 @@ def migrate(rows, target):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("--sqlite", type=Path)
-    source.add_argument("--mysql-container")
+    parser.add_argument("--sqlite", type=Path, required=True)
     parser.add_argument("--target", default="shipping-shipping-pg-1")
     args = parser.parse_args()
-    migrate(sqlite_rows(args.sqlite) if args.sqlite else mysql_rows(args.mysql_container), args.target)
+    migrate(sqlite_rows(args.sqlite), args.target)

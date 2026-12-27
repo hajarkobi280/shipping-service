@@ -1,16 +1,24 @@
-# Shipping 2.0.0
+# Guide technique de Shipping 2.0.0
+
+[Présentation du service et démo locale](../README.md)
 
 Service Java 21 et Spring Boot 4.1.2. Port HTTP 8086. Base PostgreSQL 16 privée. Les échanges suivent les sections 8, 15 et 16 du contrat MSOA v16. Le profil `lab` active RabbitMQ et Kafka. Le profil `dashboard` lance une application de lecture distincte.
 
 [Exécutions GitHub Actions](https://github.com/hajarkobi280/shipping-service/actions)
 
-## Lancer le service
+## Démo autonome
+
+Depuis le dossier `shipping/`, démarrer `docker compose -f compose.demo.yaml up -d --wait`. Le service utilise le profil `local`, une base PostgreSQL distincte et des réponses HTTP simulées. Les commandes `demo-001`, `demo-002` ou tout autre identifiant composé de `demo-` et de chiffres sont considérées comme payées. Le jeton fictif `Bearer demo` permet de tester la liste des colis uniquement dans ce mode.
+
+Avec Python 3, lancer `python scripts/test-demo.py` pour vérifier la création, la répétition de la demande, le refus d’une transition invalide et la livraison. Le test crée une expédition de démonstration. Arrêter l’environnement avec `docker compose -f compose.demo.yaml down`.
+
+## Intégration avec les autres microservices
 
 Exécuter les commandes depuis `shipping/`. Le laboratoire fournit le réseau Docker `msoa-lab_default`, Orders sur `order:8084`, Auth sur `auth:8081`, Kafka sur `kafka:29092` et RabbitMQ sur `rabbitmq:5672`. La file durable `shipping_requests` et les sujets `orders` et `shipments` doivent exister. La passerelle de test écoute sur 8180.
 
 1. À la première installation, copier `.env.example` dans `.env`. Conserver un éventuel fichier existant. Renseigner `LAB_DB_PASSWORD` pour la base Shipping et `LAB_RABBIT_PASSWORD` avec le mot de passe du compte RabbitMQ du laboratoire.
 2. En mode `jwt`, fournir l’URL de l’émetteur `JWT_ISSUER`, l’URL des clés publiques `JWT_JWKS` et l’audience `JWT_AUDIENCE`. Utiliser HTTPS pour l’émetteur et les clés en environnement partagé.
-3. Construire depuis les sources ou charger l’archive disponible localement. Vérifier la disponibilité du tag sur Docker Hub avant de le télécharger.
+3. Pour construire depuis les sources, utiliser les commandes suivantes.
 
 ```powershell
 docker compose -f compose.yaml -f compose.build.yaml up -d --build
@@ -18,7 +26,7 @@ docker compose ps
 Invoke-RestMethod http://localhost:8086/health/ready
 ```
 
-Pour installer l’image sans compiler, utiliser `docker load -i target/shipping-v2.0.0.tar` si l’archive a été transférée. Après publication, utiliser `docker compose pull shipping`. Dans les deux cas, lancer `docker compose up -d --no-build`. Le fichier de base ne contient aucune étape de construction.
+Pour utiliser [l’image publiée sur Docker Hub](https://hub.docker.com/r/hajarkobi/project-of-microservice/tags?name=shipping-v2.0.0), exécuter `docker compose pull shipping` puis `docker compose up -d --no-build`.
 
 **Compatibilité du laboratoire.** Le fichier Compose reprend le mode `legacy` quand `SHIPPING_SECURITY_MODE` est absent. Ce mode conserve le contrat historique de la passerelle. Seule la liste exige un jeton vérifié par Auth et la nouvelle route de compensation est interdite. Les autres routes historiques sont accessibles sans JWT. Limiter ce mode à un poste isolé et à un réseau Docker de confiance. L’exemple de configuration, le déploiement Kubernetes et le lancement Java par défaut utilisent JWT.
 
@@ -52,16 +60,9 @@ Pour utiliser mTLS vers Orders, renseigner `SHIPPING_TLS_DIR` avec un dossier ho
 - La compensation s’effectue par la route dédiée ou par `OrderCancelled` sur `orders`. Un verrou par commande sérialise création et annulation.
 - Le tableau de bord utilise une base séparée. Définir `DASHBOARD_DB_PASSWORD`, les paramètres JWT et éventuellement `DASHBOARD_AUDIENCE` (par défaut `dashboard`). Exécuter `docker compose -f compose.yaml -f compose.dashboard.yaml up -d dashboard-shipping`. Le GET `http://localhost:8087/api/dashboard/shipping` exige ADMIN ou DASHBOARD. Le compteur `pendingShipments` agrège PREPARING, SHIPPED et IN_TRANSIT. Il reflète les événements disponibles dans Kafka. Un historique expiré nécessite une restauration ou un réamorçage.
 
-### Import hors ligne
+### Import facultatif vers PostgreSQL
 
-Suspendre les écritures sur la source et attendre que sa table d’envoi soit vide. Démarrer la cible avec `docker compose up -d --wait shipping-pg`. Choisir une seule source et lancer l’une des commandes suivantes avec Python 3.
-
-```powershell
-python scripts/migrate.py --mysql-container shipping-shipping-db-1
-python scripts/migrate.py --sqlite chemin/vers/shipments.sqlite
-```
-
-Le conteneur PostgreSQL cible peut être précisé avec `--target`. Les anciens identifiants RabbitMQ sont récupérés depuis MySQL. L’import SQLite porte sur les expéditions. Un conflit de contenu provoque l’annulation de la transaction. Ne pas réimporter une base obsolète après de nouvelles écritures.
+Si des expéditions existent dans un fichier SQLite, la commande `python scripts/migrate.py --sqlite chemin/vers/shipments.sqlite` les importe hors ligne vers PostgreSQL. Préciser `--target` si le conteneur cible ne s’appelle pas `shipping-shipping-pg-1`. Suspendre les écritures pendant le transfert. Un conflit de contenu annule la transaction. Le service utilise PostgreSQL pour toutes les opérations courantes.
 
 ## Vérifications
 
