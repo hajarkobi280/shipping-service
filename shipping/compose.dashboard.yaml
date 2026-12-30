@@ -12,7 +12,7 @@ services:
       retries: 30
     networks: [msoa]
   dashboard-shipping:
-    image: ${SHIPPING_IMAGE:-hajarkobi/project-of-microservice:shipping-v2.0.0}
+    image: ${SHIPPING_IMAGE:-hajarkobi/project-of-microservice:shipping-v1.2.0}
     environment:
       SPRING_PROFILES_ACTIVE: dashboard
       SHIPPING_SECURITY_MODE: jwt

@@ -12,7 +12,7 @@ try {
     if(!$LASTEXITCODE){break}
     Start-Sleep -Seconds 2
   }
-  docker run --rm --name $app --network msoa-lab_default -e SPRING_PROFILES_ACTIVE=dashboard -e SHIPPING_SECURITY_ISSUER=https://issuer.invalid -e SHIPPING_SECURITY_JWKS=https://issuer.invalid/keys -e SHIPPING_DASHBOARD_GROUP=$app -e DASHBOARD_DB_PASSWORD -e "DASHBOARD_DB_URL=jdbc:postgresql://${db}:5432/dashboard_db" --memory=448m -d hajarkobi/project-of-microservice:shipping-v2.0.0
+  docker run --rm --name $app --network msoa-lab_default -e SPRING_PROFILES_ACTIVE=dashboard -e SHIPPING_SECURITY_ISSUER=https://issuer.invalid -e SHIPPING_SECURITY_JWKS=https://issuer.invalid/keys -e SHIPPING_DASHBOARD_GROUP=$app -e DASHBOARD_DB_PASSWORD -e "DASHBOARD_DB_URL=jdbc:postgresql://${db}:5432/dashboard_db" --memory=448m -d hajarkobi/project-of-microservice:shipping-v1.2.0
   if($LASTEXITCODE){throw 'Test dashboard unavailable'}
   try {
     for($i=0;$i -lt 36;$i++) {

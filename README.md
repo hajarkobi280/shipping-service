@@ -1,6 +1,6 @@
 # Shipping Service
 
-[![Tests et déploiement](https://github.com/hajarkobi280/shipping-service/actions/workflows/shipping.yml/badge.svg)](https://github.com/hajarkobi280/shipping-service/actions/workflows/shipping.yml) · [Image Docker 2.0.0](https://hub.docker.com/r/hajarkobi/project-of-microservice/tags?name=shipping-v2.0.0) · [Guide technique](shipping/README.md)
+[![Tests et déploiement](https://github.com/hajarkobi280/shipping-service/actions/workflows/shipping.yml/badge.svg)](https://github.com/hajarkobi280/shipping-service/actions/workflows/shipping.yml) · [Image Docker 1.2.0](https://hub.docker.com/r/hajarkobi/project-of-microservice/tags?name=shipping-v1.2.0) · [Guide technique](shipping/README.md)
 
 **Shipping gère les expéditions d’une plateforme de commerce en ligne.** Après le paiement d’une commande, il crée le colis, enregistre l’adresse du destinataire et attribue un numéro de suivi. Il permet ensuite de consulter l’avancement de la livraison, de signaler le départ du colis et de confirmer sa réception.
 

@@ -16,7 +16,7 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: shipping
-          image: hajarkobi/project-of-microservice:shipping-v2.0.0
+          image: hajarkobi/project-of-microservice:shipping-v1.2.0
           imagePullPolicy: IfNotPresent
           ports: [{name: http, containerPort: 8086}]
           securityContext:

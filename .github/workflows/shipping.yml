@@ -31,7 +31,7 @@ jobs:
           cluster_name: shipping-ci
       - name: Build and load Shipping
         run: |
-          image=hajarkobi/project-of-microservice:shipping-v2.0.0
+          image=hajarkobi/project-of-microservice:shipping-v1.2.0
           docker build -t "$image" shipping
           kind load docker-image --name shipping-ci "$image"
       - name: Test the standalone PostgreSQL demo

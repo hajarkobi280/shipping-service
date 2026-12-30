@@ -25,16 +25,22 @@ import java.util.Map;
 public class OrdersClient {
 
     private final RestClient client;
+    private final OrdersServiceCredentials credentials;
 
     public OrdersClient(@Value("${services.orders.url}") String url,
                         @Value("${services.timeout-ms}") long timeoutMs) {
         this(url, timeoutMs, null, false);
     }
 
+    public OrdersClient(String url, long timeoutMs, SslBundles bundles, boolean mtls) {
+        this(url, timeoutMs, bundles, mtls, null);
+    }
+
     @Autowired
     public OrdersClient(@Value("${services.orders.url}") String url,
                         @Value("${services.timeout-ms}") long timeoutMs, SslBundles bundles,
-                        @Value("${shipping.mtls:false}") boolean mtls) {
+                        @Value("${shipping.mtls:false}") boolean mtls, OrdersServiceCredentials credentials) {
+        this.credentials = credentials;
         HttpClient.Builder builder = HttpClient.newBuilder();
         if (mtls) {
             if (!url.startsWith("https://")) throw new IllegalStateException("mTLS requires HTTPS for Orders");
@@ -92,7 +98,8 @@ public class OrdersClient {
             client.patch()
                     .uri("/api/orders/{id}/status", orderId)
                     .headers(h -> {
-                        String auth = currentAuthorization();
+                        String auth = credentials == null ? currentAuthorization()
+                                : credentials.authorization(currentAuthorization());
                         if (auth != null) h.set("Authorization", auth);
                     })
                     .body(Map.of("status", status))

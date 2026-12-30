@@ -15,7 +15,7 @@ services:
     networks: [msoa]
 
   shipping:
-    image: ${SHIPPING_IMAGE:-hajarkobi/project-of-microservice:shipping-v2.0.0}
+    image: ${SHIPPING_IMAGE:-hajarkobi/project-of-microservice:shipping-v1.2.0}
     environment:
       SPRING_PROFILES_ACTIVE: lab
       SHIPPING_SECURITY_MODE: ${SHIPPING_SECURITY_MODE:-legacy}

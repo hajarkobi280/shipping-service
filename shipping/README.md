@@ -26,7 +26,7 @@ docker compose ps
 Invoke-RestMethod http://localhost:8086/health/ready
 ```
 
-Pour utiliser [l’image publiée sur Docker Hub](https://hub.docker.com/r/hajarkobi/project-of-microservice/tags?name=shipping-v2.0.0), exécuter `docker compose pull shipping` puis `docker compose up -d --no-build`.
+Pour utiliser [l’image publiée sur Docker Hub](https://hub.docker.com/r/hajarkobi/project-of-microservice/tags?name=shipping-v1.2.0), exécuter `docker compose pull shipping` puis `docker compose up -d --no-build`.
 
 **Compatibilité du laboratoire.** Le fichier Compose reprend le mode `legacy` quand `SHIPPING_SECURITY_MODE` est absent. Ce mode conserve le contrat historique de la passerelle. Seule la liste exige un jeton vérifié par Auth et la nouvelle route de compensation est interdite. Les autres routes historiques sont accessibles sans JWT. Limiter ce mode à un poste isolé et à un réseau Docker de confiance. L’exemple de configuration, le déploiement Kubernetes et le lancement Java par défaut utilisent JWT.
 
@@ -77,7 +77,7 @@ Le premier test utilise H2. Le deuxième démarre une base PostgreSQL éphémèr
 
 ## Kubernetes
 
-Depuis Bash, choisir le contexte du cluster de laboratoire. Renseigner au préalable les variables du shell utilisées ci-dessous et fournir l’image aux nœuds. Pour Kind, exécuter `kind load docker-image hajarkobi/project-of-microservice:shipping-v2.0.0 --name NOM_DU_CLUSTER`. Le profil lab suppose les services DNS du laboratoire disponibles dans le namespace, ou leurs adresses complètes dans le ConfigMap.
+Depuis Bash, choisir le contexte du cluster de laboratoire. Renseigner au préalable les variables du shell utilisées ci-dessous et fournir l’image aux nœuds. Pour Kind, exécuter `kind load docker-image hajarkobi/project-of-microservice:shipping-v1.2.0 --name NOM_DU_CLUSTER`. Le profil lab suppose les services DNS du laboratoire disponibles dans le namespace, ou leurs adresses complètes dans le ConfigMap.
 
 ```bash
 set -eu

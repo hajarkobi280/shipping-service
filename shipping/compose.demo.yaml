@@ -25,7 +25,7 @@ services:
       retries: 15
 
   shipping:
-    image: ${DEMO_SHIPPING_IMAGE:-hajarkobi/project-of-microservice:shipping-v2.0.0}
+    image: ${DEMO_SHIPPING_IMAGE:-hajarkobi/project-of-microservice:shipping-v1.2.0}
     environment:
       SPRING_PROFILES_ACTIVE: local
       SHIPPING_SECURITY_MODE: legacy
